@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Baihaqi Spinning Wheel</title> 
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+    
+    <style>
+        /* CSS Kustom untuk Tanda Panah (Pointer) */
+        .pointer {
+            width: 0;
+            height: 0;
+            border-left: 20px solid transparent;
+            border-right: 20px solid transparent;
+            border-top: 40px solid #374151; 
+            position: absolute;
+            top: -10px; 
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10;
+            filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.4));
+        }
+
+        @media (min-width: 640px) {
+            .pointer {
+                border-left: 40px solid transparent;
+                border-right: 40px solid transparent;
+                border-top: 80px solid #374151; 
+                top: -20px; 
+            }
+        }
+
+        /* Transisi Putaran Roda (8 detik) */
+        /* HANYA menargetkan kanvas hadiah */
+        #prizeWheelCanvas {
+            transition: transform 8s cubic-bezier(0.18, 1, 0.22, 1);
+        }
+
+        /* Keyframes untuk perayaan */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            80% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        
+        @keyframes shimmer {
+            0% { background-position: 200% center; }
+            100% { background-position: 0% center; }
+        }
+
+        /* Kelas utilitas untuk animasi */
+        .animate-pop-in {
+            animation: popIn 0.5s ease-out forwards;
+        }
+
+        .text-shimmer {
+            background: linear-gradient(90deg, #6366F1, #EC4899, #A855F7, #6366F1);
+            background-size: 200% auto;
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            animation: shimmer 3s linear infinite;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-indigo-100 via-purple-100 to-pink-100 font-sans min-h-screen">
+
+    <div class="w-full min-h-screen flex flex-col items-center justify-center gap-12 py-12 px-4">
+
+        <div class="bg-white/90 backdrop-blur-md p-6 sm:p-8 rounded-3xl shadow-xl w-full max-w-5xl mx-auto">
+            
+            <h1 class="text-2xl sm:text-3xl font-bold text-center text-slate-700 mb-6">
+                🎁 Gacha Hadiah 🎁
+            </h1>
+
+            <div class="relative flex justify-center items-center mb-6 w-full max-w-[800px] mx-auto aspect-square">
+                <div class="pointer"></div>
+                <canvas id="prizeWheelCanvas" width="800" height="800" class="w-full h-full"></canvas>
+            </div>
+
+            <button 
+                id="spinPrizeBtn"
+                class="w-full py-3 mb-6 bg-gradient-to-r from-purple-500 to-pink-500 text-white text-lg sm:text-xl font-bold rounded-lg shadow-lg hover:from-purple-600 hover:to-pink-600 focus:outline-none focus:ring-2 focus:ring-pink-500 focus:ring-opacity-75 transition duration-200 transform hover:scale-105 active:scale-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+                SPIN HADIAH!
+            </button>
+
+            <div id="prizeWinnerDisplay" class="text-center mb-6 p-4 bg-green-100 border-2 border-green-300 rounded-lg hidden">
+                <h2 class="text-lg font-medium text-gray-700">Anda Mendapatkan:</h2>
+                <p id="prizeWinnerName" class="text-3xl sm:text-4xl font-bold text-green-600"></p>
+            </div>
+
+            </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            
+            // Palet warna universal
+            const colors = [
+                '#FF6B6B', '#4ECDC4', '#45B7D1', '#F7D794', '#F0932B',
+                '#EB4D4B', '#686DE0', '#30336B', '#95afc0', '#A3CB38'
+            ];
+
+            // ===================================================
+            // === LOGIKA GACHA HADIAH (DENGAN PROBABILITAS) ===
+            // ===================================================
+             function setupGachaHadiah() {
+                const canvas = document.getElementById('prizeWheelCanvas');
+                if (!canvas) return;
+                const ctx = canvas.getContext('2d');
+                const spinBtn = document.getElementById('spinPrizeBtn');
+                const winnerDisplay = document.getElementById('prizeWinnerDisplay');
+                const winnerNameEl = document.getElementById('prizeWinnerName');
+
+                // --- ⚙️ PENGATURAN HADIAH & PROBABILITAS ⚙️ ---
+                // Tampilan visual akan SAMA RATA, tapi pemenang
+                // akan dipilih berdasarkan 'probability' di bawah.
+                // PASTIKAN TOTAL probability = 100.
+                const prizes = [
+                    { label: 'Jajanan Kantin', probability: 70, color: '#95afc0' }, // gray
+                    { label: 'Jajanan Diluar', probability: 30, color: '#4ECDC4' }, // teal
+                    { label: 'Iphone All Series', probability: 0, color: '#E0FFFF' }  // orange
+                ];
+                // ----------------------------------------------------
+
+                let currentRotation = 0; 
+                let isSpinning = false;
+                
+                // Fungsi untuk menggambar roda (visual SAMA RATA)
+                function drawPrizeWheel() {
+                    // Tampilan visual dibagi rata, mengabaikan probabilitas
+                    const numSegments = prizes.length;
+                    if (numSegments === 0) return;
+
+                    const arcSize = (2 * Math.PI) / numSegments; // Sudut yg sama rata
+                    const centerX = canvas.width / 2;
+                    const centerY = canvas.height / 2;
+                    const radius = canvas.width / 2 - 10; 
+
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.save();
+                    ctx.translate(centerX, centerY);
+                    
+                    let startAngle = -Math.PI / 2; // Mulai dari atas
+
+                    const baseFontSize = 30; 
+                    const minFontSize = 12;  
+                    const maxFontSize = 28;  
+                    const fontSize = Math.max(minFontSize, Math.min(maxFontSize, baseFontSize - (numSegments * 0.5)));
+
+                    for (let i = 0; i < numSegments; i++) {
+                        const prize = prizes[i]; // Ambil data hadiah
+                        const endAngle = startAngle + arcSize;
+                        
+                        ctx.beginPath();
+                        // Gunakan warna dari objek hadiah
+                        ctx.fillStyle = prize.color || colors[i % colors.length];
+                        ctx.moveTo(0, 0);
+                        ctx.arc(0, 0, radius, startAngle, endAngle);
+                        ctx.closePath();
+                        ctx.fill();
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 3;
+                        ctx.stroke();
+
+                        const textAngle = startAngle + arcSize / 2;
+                        ctx.save();
+                        ctx.fillStyle = '#111827';
+                        ctx.font = `bold ${fontSize}px Arial, sans-serif`;
+                        
+                        ctx.textAlign = 'center'; 
+                        ctx.textBaseline = 'middle';
+                        ctx.rotate(textAngle);
+
+                        // Ambil label dari objek hadiah
+                        let displayName = prize.label; 
+                        const maxTextWidth = radius * 0.8; 
+                        
+                        if (ctx.measureText(displayName).width > maxTextWidth) {
+                            while (displayName.length > 0 && ctx.measureText(displayName + "...").width > maxTextWidth) {
+                                displayName = displayName.substring(0, displayName.length - 1);
+                            }
+                            displayName += "...";
+                        }
+
+                        const centerRadius = (radius * 0.1) + (maxTextWidth / 2);
+                        ctx.fillText(displayName, centerRadius, 0);
+
+                        ctx.restore();
+                        startAngle = endAngle;
+                    }
+                    ctx.restore();
+                }
+
+                // Fungsi untuk mendapatkan pemenang berdasarkan probabilitas
+                function getWeightedWinner() {
+                    // Cek total probabilitas (hanya untuk keamanan)
+                    const totalProbability = prizes.reduce((sum, p) => sum + p.probability, 0);
+                    const random = Math.random() * totalProbability; // Gunakan total, meskipun harusnya 100
+                    let cumulativeProb = 0;
+
+                    for (const prize of prizes) {
+                        cumulativeProb += prize.probability;
+                        if (random < cumulativeProb) {
+                            return prize; // Mengembalikan seluruh objek hadiah
+                        }
+                    }
+                    // Fallback
+                    return prizes[prizes.length - 1];
+                }
+
+
+                function handleSpinPrize() {
+                    if (isSpinning) return;
+                    
+                    // Cek total probabilitas
+                    const totalProbability = prizes.reduce((sum, p) => sum + p.probability, 0);
+                    if (Math.round(totalProbability) !== 100) {
+                        alert(`Error: Total probabilitas hadiah harus 100%. Saat ini: ${totalProbability}%`);
+                        return;
+                    }
+                    
+                    isSpinning = true;
+                    spinBtn.disabled = true;
+                    spinBtn.textContent = 'MEMUTAR...';
+                    
+                    winnerDisplay.classList.add('hidden');
+                    winnerDisplay.classList.remove('animate-pop-in');
+                    winnerNameEl.classList.remove('text-shimmer');
+
+                    // 1. Tentukan pemenang SEKARANG, berdasarkan probabilitas
+                    const winner = getWeightedWinner();
+                    
+                    // 2. Cari di segmen VISUAL mana pemenang itu berada
+                    const winnerIndex = prizes.findIndex(p => p.label === winner.label);
+                    
+                    // 3. Hitung sudut untuk mendarat di segmen visual tsb
+                    const numSegments = prizes.length;
+                    const arcSizeDeg = 360 / numSegments;
+                    
+                    // Kita ingin mendarat di tengah segmen pemenang
+                    // Ambil sudut acak di dalam segmen (misal di 80% tengah)
+                    const randomOffset = (Math.random() * (arcSizeDeg * 0.8)) + (arcSizeDeg * 0.1);
+                    const targetSegmentAngle = (winnerIndex * arcSizeDeg) + randomOffset;
+
+                    // 4. Hitung rotasi akhir
+                    const fullSpins = 10; // Jumlah putaran penuh
+                    const revolutions = (360 * fullSpins);
+                    
+                    // Rotasi akhir = (Putaran penuh) + (Sudut target agar panah menunjuk ke sana)
+                    // (360 - targetSegmentAngle) akan memutar roda sehingga segmen target ada di atas
+                    const targetSpinPosition = (360 - targetSegmentAngle);
+                    
+                    // Hitung target relatif dari posisi sekarang
+                    const relativeTarget = (targetSpinPosition - (currentRotation % 360) + 360) % 360;
+                    
+                    const finalRotation = currentRotation + revolutions + relativeTarget;
+                    currentRotation = finalRotation; // Simpan rotasi terakhir
+
+                    // 5. Terapkan animasi putaran
+                    canvas.style.transform = `rotate(${finalRotation}deg)`;
+
+                    // 6. Tampilkan hasil (yang sudah ditentukan) setelah animasi selesai
+                    setTimeout(() => {
+                        isSpinning = false;
+                        spinBtn.disabled = false;
+                        spinBtn.textContent = 'SPIN HADIAH!';
+
+                        // Tampilkan pemenang yang sudah kita tentukan di awal
+                        winnerNameEl.textContent = winner.label;
+                        winnerDisplay.classList.remove('hidden');
+                        winnerDisplay.classList.add('animate-pop-in');
+                        winnerNameEl.classList.add('text-shimmer');
+
+                        confetti({
+                            particleCount: 150,
+                            spread: 80,
+                            origin: { y: 0.6 },
+                            zIndex: 9999
+                        });
+                        
+                        // Tidak perlu update list atau drawWheel, karena
+                        // hadiah probabilitas bisa dimenangkan berulang kali.
+
+                    }, 8000); // 8 detik
+                }
+
+                spinBtn.addEventListener('click', handleSpinPrize);
+                
+                // Gambar roda hadiah saat pertama kali dimuat
+                drawPrizeWheel();
+            }
+
+            // --- INISIALISASI ---
+            // Hanya memanggil setup Gacha Hadiah
+            setupGachaHadiah();
+
+        });
+    </script>
+</body>
+</html>
